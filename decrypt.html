@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>CyberDungeon // Ring Decryptor</title>
+  <link rel="icon" type="image/png" href="CyberDungeonLogo.png" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #000000; color: #00E5FF;
+      font-family: monospace; overflow: hidden;
+      touch-action: none;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 10;
+    }
+    .back-btn {
+      pointer-events: auto;
+      color: #00E5FF; text-decoration: none;
+      border: 1px solid #005566; background: rgba(7,17,30,0.85);
+      padding: 6px 12px; border-radius: 4px; font-size: 11px;
+    }
+    .status-badge {
+      background: rgba(7,17,30,0.85); border: 1px solid #00E5FF;
+      padding: 6px 10px; border-radius: 4px; font-size: 11px; font-weight: bold;
+    }
+
+    .hud-bottom {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      width: min(92vw, 420px);
+      background: rgba(5, 11, 26, 0.92);
+      border: 1px solid #00E5FF; border-radius: 8px;
+      padding: 12px 14px; z-index: 10; text-align: center;
+    }
+    .frag-label { font-size: 10px; color: #67E8F9; letter-spacing: 1px; margin-bottom: 8px; }
+    .target-row {
+      display: flex; justify-content: center; gap: 10px;
+      padding: 8px; border: 1px solid #FACC15; border-radius: 6px;
+      background: rgba(0, 0, 0, 0.5); margin-bottom: 10px;
+    }
+    .target-row canvas { width: 28px; height: 28px; }
+    .controls { display: flex; gap: 8px; justify-content: center; }
+    button {
+      font-family: monospace; font-size: 11px; font-weight: bold;
+      padding: 7px 14px; border-radius: 4px; cursor: pointer;
+      border: 1px solid #00E5FF; background: rgba(0, 229, 255, 0.12); color: #00E5FF;
+    }
+    button:active { background: rgba(0, 229, 255, 0.3); }
+
+    .win-modal {
+      position: fixed; inset: 0; background: rgba(0, 5, 12, 0.85);
+      display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px;
+    }
+    .win-card {
+      max-width: 360px; width: 100%;
+      background: #07111E; border: 1.5px solid #00FFCC; border-radius: 8px;
+      padding: 20px; text-align: center;
+    }
+    .win-card h2 { margin: 0 0 8px; color: #00FFCC; font-size: 16px; }
+    .win-msg {
+      margin: 12px 0 18px; padding: 12px;
+      background: rgba(0,255,204,0.08); border: 1px dashed #00FFCC;
+      color: #FFFFFF; font-size: 14px; word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="glCanvas"></canvas>
+
+<div class="hud-top">
+  <a class="back-btn" href="index.html">&lt; BACK</a>
+  <div class="status-badge" id="statusText">FRAGMENT 1 / 2</div>
+</div>
+
+<div class="hud-bottom">
+  <div class="frag-label">ENCRYPTED FRAGMENT — DRAG RINGS HORIZONTALLY</div>
+  <div class="target-row" id="targetRow"></div>
+  <div class="controls">
+    <button id="solveBtn">AUTO-SOLVE</button>
+    <button id="resetBtn">SHUFFLE</button>
+  </div>
+</div>
+
+<div class="win-modal" id="winModal">
+  <div class="win-card">
+    <h2>[DECRYPTION SUCCESSFUL]</h2>
+    <div style="font-size:11px; color:#67E8F9;">SECRET DISPATCH RECOVERED:</div>
+    <div class="win-msg" id="decodedMsg"></div>
+    <div class="controls">
+      <button id="replayBtn">PLAY AGAIN</button>
+      <a class="back-btn" href="https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon">GET ANDROID APP</a>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('glCanvas');
+  const gl = canvas.getContext('webgl', { alpha: false, antialias: true });
+  if (!gl) {
+    alert('WebGL is not supported on this browser.');
+    return;
+  }
+
+  // ---- Minimal Matrix Math (matches Android android.opengl.Matrix) ----
+  const M4 = {
+    identity() {
+      const m = new Float32Array(16);
+      m[0] = m[5] = m[10] = m[15] = 1;
+      return m;
+    },
+    multiply(a, b) {
+      const out = new Float32Array(16);
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          out[j * 4 + i] =
+            a[0 * 4 + i] * b[j * 4 + 0] +
+            a[1 * 4 + i] * b[j * 4 + 1] +
+            a[2 * 4 + i] * b[j * 4 + 2] +
+            a[3 * 4 + i] * b[j * 4 + 3];
+        }
+      }
+      return out;
+    },
+    perspective(fovyDeg, aspect, near, far) {
+      const f = 1.0 / Math.tan((fovyDeg * Math.PI / 180) / 2);
+      const nf = 1 / (near - far);
+      const m = new Float32Array(16);
+      m[0] = f / aspect;
+      m[5] = f;
+      m[10] = (far + near) * nf;
+      m[11] = -1;
+      m[14] = (2 * far * near) * nf;
+      return m;
+    },
+    lookAt(ex, ey, ez, cx, cy, cz, ux, uy, uz) {
+      let fx = cx - ex, fy = cy - ey, fz = cz - ez;
+      let fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
+      let sx = fy * uz - fz * uy, sy = fz * ux - fx * uz, sz = fx * uy - fy * ux;
+      let sl = Math.hypot(sx, sy, sz); sx /= sl; sy /= sl; sz /= sl;
+      let uux = sy * fz - sz * fy, uuy = sz * fx - sx * fz, uuz = sx * fy - sy * fx;
+      const m = M4.identity();
+      m[0] = sx;  m[4] = sy;  m[8]  = sz;  m[12] = -(sx*ex + sy*ey + sz*ez);
+      m[1] = uux; m[5] = uuy; m[9]  = uuz; m[13] = -(uux*ex + uuy*ey + uuz*ez);
+      m[2] = -fx; m[6] = -fy; m[10] = -fz; m[14] = (fx*ex + fy*ey + fz*ez);
+      return m;
+    },
+    translate(m, x, y, z) {
+      const t = M4.identity(); t[12] = x; t[13] = y; t[14] = z;
+      return M4.multiply(m, t);
+    },
+    rotateY(m, deg) {
+      const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+      const rm = M4.identity();
+      rm[0] = c; rm[8] = s; rm[2] = -s; rm[10] = c;
+      return M4.multiply(m, rm);
+    },
+    rotateZ(m, deg) {
+      const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+      const rm = M4.identity();
+      rm[0] = c; rm[4] = -s; rm[1] = s; rm[5] = c;
+      return M4.multiply(m, rm);
+    },
+    scale(m, x, y, z) {
+      const sm = M4.identity(); sm[0] = x; sm[5] = y; sm[10] = z;
+      return M4.multiply(m, sm);
+    }
+  };
+
+  // ---- Shaders ported directly from RingRenderer.kt ----
+  const VERTEX_SHADER = `
+    uniform mat4 uMVPMatrix;
+    attribute vec4 aPosition;
+    void main() { gl_Position = uMVPMatrix * aPosition; }
+  `;
+  const FRAGMENT_SHADER = `
+    precision mediump float;
+    uniform vec4 uColor;
+    void main() { gl_FragColor = uColor; }
+  `;
+  const TEX_VERTEX_SHADER = `
+    uniform mat4 uMVPMatrix;
+    attribute vec4 aPosition;
+    attribute vec2 aTexCoord;
+    varying vec2 vTexCoord;
+    void main() {
+      gl_Position = uMVPMatrix * aPosition;
+      vTexCoord = aTexCoord;
+    }
+  `;
+  const TEX_FRAGMENT_SHADER = `
+    precision mediump float;
+    varying vec2 vTexCoord;
+    uniform sampler2D uTexture;
+    uniform vec4 uColor;
+    void main() {
+      gl_FragColor = texture2D(uTexture, vTexCoord) * uColor;
+    }
+  `;
+  const RING_VERTEX_SHADER = `
+    uniform mat4 uMVPMatrix;
+    uniform float uTopRadius;
+    uniform float uBottomRadius;
+    uniform float uThickness;
+    attribute vec3 aPosition;
+    attribute vec2 aTexCoord;
+    varying vec2 vTexCoord;
+    void main() {
+      vTexCoord = aTexCoord;
+      float radius = mix(uBottomRadius, uTopRadius, aTexCoord.y);
+      vec3 shapedPos = vec3(aPosition.x * radius, aPosition.y * uThickness, aPosition.z * radius);
+      gl_Position = uMVPMatrix * vec4(shapedPos, 1.0);
+    }
+  `;
+  const RING_FRAGMENT_SHADER = `
+    precision mediump float;
+    varying vec2 vTexCoord;
+    uniform vec4 uBaseColor;
+    uniform vec4 uBorderColor;
+    uniform float uNumPanels;
+    uniform int uIsCap;
+    void main() {
+      if (uIsCap == 1) {
+        float rim = smoothstep(0.18, 0.0, vTexCoord.y);
+        vec3 col = mix(uBaseColor.rgb, uBorderColor.rgb, rim * 0.85);
+        gl_FragColor = vec4(col, uBaseColor.a);
+        return;
+      }
+      float panelU = fract(vTexCoord.x * uNumPanels);
+      float panelV = vTexCoord.y;
+      float distU = min(panelU, 1.0 - panelU);
+      float distV = min(panelV, 1.0 - panelV);
+      float vBorder = 1.0 - smoothstep(0.015, 0.035, distU);
+      float hBorder = 1.0 - smoothstep(0.035, 0.075, distV);
+      float borderMask = max(vBorder, hBorder);
+      float innerGlow = (1.0 - smoothstep(0.03, 0.14, min(distU * 2.0, distV))) * 0.25;
+      vec3 finalRGB = mix(uBaseColor.rgb + uBorderColor.rgb * innerGlow, uBorderColor.rgb, borderMask);
+      float finalAlpha = mix(uBaseColor.a, max(uBaseColor.a, uBorderColor.a), borderMask);
+      gl_FragColor = vec4(finalRGB, finalAlpha);
+    }
+  `;
+  const HOLO_CORE_VERTEX_SHADER = `
+    uniform mat4 uMVPMatrix;
+    uniform mat4 uMVMatrix;
+    attribute vec4 aPosition;
+    varying vec3 vLocalPos;
+    varying vec3 vViewNormal;
+    void main() {
+      vLocalPos = aPosition.xyz;
+      vec3 objNormal = normalize(vec3(aPosition.x / 0.95, aPosition.y / 0.80, aPosition.z / 0.95));
+      vViewNormal = normalize(mat3(uMVMatrix) * objNormal);
+      gl_Position = uMVPMatrix * aPosition;
+    }
+  `;
+  const HOLO_CORE_FRAGMENT_SHADER = `
+    precision mediump float;
+    varying vec3 vLocalPos;
+    varying vec3 vViewNormal;
+    uniform float uReveal;
+    uniform float uTime;
+    void main() {
+      vec3 n = normalize(vViewNormal);
+      float fresnel = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 2.8);
+      float lon = atan(vLocalPos.z, vLocalPos.x) + uTime * 2.2;
+      float lat = vLocalPos.y * 14.0;
+      float lonLine = smoothstep(0.92, 0.99, abs(cos(lon * 6.0)));
+      float latLine = smoothstep(0.90, 0.99, abs(cos(lat)));
+      float circuitGrid = max(lonLine, latLine) * 0.85;
+      float pulse = 0.85 + 0.15 * sin(uTime * 10.0);
+      vec3 obsidianBase = vec3(0.015, 0.045, 0.095);
+      vec3 electricCyan = vec3(0.05, 0.92, 1.0);
+      vec3 whiteHot = vec3(0.92, 0.99, 1.0);
+      float glowFactor = (fresnel * 1.55) * pulse * uReveal;
+      vec3 gridColor = vec3(0.0, 1.0, 1.0);
+      float gridMask = circuitGrid * (0.35 + fresnel) * pulse * uReveal;
+      vec3 col = mix(obsidianBase, electricCyan, clamp(glowFactor, 0.0, 1.0));
+      col = mix(col, gridColor, clamp(gridMask, 0.0, 1.0));
+      col = mix(col, whiteHot, clamp(fresnel * fresnel * uReveal * 1.1, 0.0, 1.0));
+      gl_FragColor = vec4(col, 0.96);
+    }
+  `;
+  const DISSOLVE_VERTEX_SHADER = `
+    uniform mat4 uMVPMatrix;
+    attribute vec4 aPosition;
+    varying vec3 vLocalPos;
+    void main() {
+      vLocalPos = aPosition.xyz;
+      gl_Position = uMVPMatrix * aPosition;
+    }
+  `;
+  const DISSOLVE_FRAGMENT_SHADER = `
+    precision mediump float;
+    varying vec3 vLocalPos;
+    uniform float uSurgeY;
+    uniform float uSurgeIntensity;
+    uniform float uStreakIntensity;
+    uniform float uTime;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main() {
+      float radialDist = length(vLocalPos.xz);
+      float dySurge = abs(vLocalPos.y - uSurgeY);
+      float sphereShell = smoothstep(0.6, 1.35, radialDist) * (1.0 - smoothstep(1.45, 1.95, radialDist));
+      float surgeBand = exp(-dySurge * 18.0) * sphereShell * uSurgeIntensity * 2.2;
+
+      float signedX = vLocalPos.x + vLocalPos.z;
+      float colId = floor(signedX * 26.0);
+      float colLocal = abs(fract(signedX * 26.0) - 0.5);
+      float colRnd = hash(vec2(colId, 3.0));
+      float speed = 2.8 + colRnd * 3.5;
+      float streamCoord = vLocalPos.y * 4.5 - uTime * speed + colRnd * 12.0;
+      float segId = floor(streamCoord);
+      float segFract = fract(streamCoord);
+      float segRnd = hash(vec2(colId, segId));
+      float isStreak = step(0.62, colRnd) * step(0.55, segRnd);
+      float lineMask = smoothstep(0.24, 0.04, colLocal) * smoothstep(0.0, 0.2, segFract) * (1.0 - smoothstep(0.65, 1.0, segFract));
+      float radialBounds = smoothstep(0.55, 1.1, radialDist) * (1.0 - smoothstep(1.85, 2.45, radialDist));
+      float verticalBounds = 1.0 - smoothstep(1.4, 2.3, abs(vLocalPos.y));
+      float dataStreaks = isStreak * lineMask * radialBounds * verticalBounds * uStreakIntensity * 1.85;
+
+      vec3 arcCyan = vec3(0.0, 0.92, 1.0);
+      vec3 whitePlasma = vec3(0.94, 0.98, 1.0);
+      vec3 surgeColor = mix(arcCyan, whitePlasma, clamp(surgeBand * 0.6, 0.0, 1.0)) * surgeBand;
+      vec3 streakColor = mix(arcCyan, whitePlasma, colRnd * 0.45) * dataStreaks;
+      gl_FragColor = vec4(surgeColor + streakColor, clamp(surgeBand + dataStreaks, 0.0, 1.0));
+    }
+  `;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function createProgram(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    return p;
+  }
+
+  const progBasic = createProgram(VERTEX_SHADER, FRAGMENT_SHADER);
+  const progRing  = createProgram(RING_VERTEX_SHADER, RING_FRAGMENT_SHADER);
+  const progTex   = createProgram(TEX_VERTEX_SHADER, TEX_FRAGMENT_SHADER);
+  const progHolo  = createProgram(HOLO_CORE_VERTEX_SHADER, HOLO_CORE_FRAGMENT_SHADER);
+  const progFx    = createProgram(DISSOLVE_VERTEX_SHADER, DISSOLVE_FRAGMENT_SHADER);
+
+  // ---- Procedural Icon Atlas matching RingScene panelIcons ----
+  const ICONS = ['triangle', 'diamond', 'pillar', 'square_outline', 'waves', 'complex_triangle'];
+  function drawSymbol(ctx, name, cx, cy, r, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = r * 0.14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (name === 'triangle') {
+      ctx.moveTo(cx, cy - r * 0.72);
+      ctx.lineTo(cx + r * 0.68, cy + r * 0.56);
+      ctx.lineTo(cx - r * 0.68, cy + r * 0.56);
+      ctx.closePath();
+    } else if (name === 'diamond') {
+      ctx.moveTo(cx, cy - r * 0.72);
+      ctx.lineTo(cx + r * 0.68, cy);
+      ctx.lineTo(cx, cy + r * 0.72);
+      ctx.lineTo(cx - r * 0.68, cy);
+      ctx.closePath();
+    } else if (name === 'pillar') {
+      ctx.moveTo(cx, cy - r * 0.68); ctx.lineTo(cx, cy + r * 0.68);
+      ctx.moveTo(cx - r * 0.42, cy - r * 0.68); ctx.lineTo(cx + r * 0.42, cy - r * 0.68);
+      ctx.moveTo(cx - r * 0.42, cy + r * 0.68); ctx.lineTo(cx + r * 0.42, cy + r * 0.68);
+      ctx.moveTo(cx - r * 0.25, cy); ctx.lineTo(cx + r * 0.25, cy);
+    } else if (name === 'square_outline') {
+      ctx.rect(cx - r * 0.58, cy - r * 0.58, r * 1.16, r * 1.16);
+    } else if (name === 'waves') {
+      for (const dy of [-r * 0.25, r * 0.25]) {
+        ctx.moveTo(cx - r * 0.65, cy + dy);
+        ctx.bezierCurveTo(cx - r * 0.25, cy + dy - r * 0.35, cx + r * 0.25, cy + dy + r * 0.35, cx + r * 0.65, cy + dy);
+      }
+    } else if (name === 'complex_triangle') {
+      ctx.moveTo(cx, cy - r * 0.72);
+      ctx.lineTo(cx + r * 0.68, cy + r * 0.56);
+      ctx.lineTo(cx - r * 0.68, cy + r * 0.56);
+      ctx.closePath();
+      ctx.moveTo(cx, cy - r * 0.72); ctx.lineTo(cx, cy + r * 0.56);
+      ctx.moveTo(cx - r * 0.35, cy + r * 0.12); ctx.lineTo(cx + r * 0.35, cy + r * 0.12);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function createIconAtlas() {
+    const cell = 128, n = ICONS.length;
+    const c = document.createElement('canvas');
+    c.width = cell * n; c.height = cell;
+    const ctx = c.getContext('2d');
+    ICONS.forEach((name, i) => drawSymbol(ctx, name, i * cell + cell / 2, cell / 2, cell * 0.38, '#FFFFFF'));
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+  const atlasTex = createIconAtlas();
+
+  // ---- Geometry Builders (Unit Cylinder, Core Sphere, Orbit Ring, Dissolve FX) ----
+  const NUM_SEGMENTS = 60;
+  const unitData = [];
+  for (let i = 0; i < NUM_SEGMENTS; i++) {
+    const u1 = i / NUM_SEGMENTS, u2 = (i + 1) / NUM_SEGMENTS;
+    const a1 = 2 * Math.PI * u1, a2 = 2 * Math.PI * u2;
+    const c1 = Math.cos(a1), s1 = Math.sin(a1), c2 = Math.cos(a2), s2 = Math.sin(a2);
+    unitData.push(
+      c1,  0.5, s1, u1, 1,  c1, -0.5, s1, u1, 0,  c2,  0.5, s2, u2, 1,
+      c2,  0.5, s2, u2, 1,  c1, -0.5, s1, u1, 0,  c2, -0.5, s2, u2, 0
+    );
+  }
+  const unitRingBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, unitRingBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(unitData), gl.STATIC_DRAW);
+  const unitRingVertCount = NUM_SEGMENTS * 6;
+
+  // Core Sphere (0.95 XZ, 0.80 Y)
+  const coreVerts = [];
+  const stacks = 48, slices = 48;
+  for (let i = 0; i < stacks; i++) {
+    const p1 = Math.PI * i / stacks, p2 = Math.PI * (i + 1) / stacks;
+    for (let j = 0; j < slices; j++) {
+      const t1 = 2 * Math.PI * j / slices, t2 = 2 * Math.PI * (j + 1) / slices;
+      const v = (p, t) => [0.95 * Math.sin(p) * Math.cos(t), 0.80 * Math.cos(p), 0.95 * Math.sin(p) * Math.sin(t)];
+      const a = v(p1, t1), b = v(p2, t1), c = v(p2, t2), d = v(p1, t2);
+      coreVerts.push(...a, ...b, ...c, ...a, ...c, ...d);
+    }
+  }
+  const coreBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, coreBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(coreVerts), gl.STATIC_DRAW);
+  const coreVertCount = coreVerts.length / 3;
+
+  // Orbit Rings
+  const orbitVerts = [];
+  for (let i = 0; i < 96; i++) {
+    const a1 = 2 * Math.PI * i / 96, a2 = 2 * Math.PI * (i + 1) / 96;
+    orbitVerts.push(Math.cos(a1), 0, Math.sin(a1), Math.cos(a2), 0, Math.sin(a2));
+  }
+  const orbitBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, orbitBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(orbitVerts), gl.STATIC_DRAW);
+  const orbitVertCount = 96 * 2;
+
+  // Dissolve FX Planes
+  const fxCoords = [
+    -2.5, 2.5, 0, -2.5,-2.5, 0,  2.5,-2.5, 0,  -2.5, 2.5, 0,  2.5,-2.5, 0,  2.5, 2.5, 0,
+    -2.5, 0, 2.5, -2.5, 0,-2.5,  2.5, 0,-2.5,  -2.5, 0, 2.5,  2.5, 0,-2.5,  2.5, 0, 2.5,
+     0,-2.5, 2.5,  0,-2.5,-2.5,  0, 2.5,-2.5,   0,-2.5, 2.5,  0, 2.5,-2.5,  0, 2.5, 2.5
+  ];
+  const fxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(fxCoords), gl.STATIC_DRAW);
+
+  // ---- RingScene 8-layer configuration ----
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function buildIconGeometry(ring) {
+    const verts = [], uvs = [];
+    const step = 2 * Math.PI / ring.numPanels;
+    const halfH = ring.thickness / 2;
+    const iconH = ring.thickness * 0.65;
+    const yTop = iconH / 2, yBot = -iconH / 2;
+    const radAt = y => ring.bottomRadius + (ring.topRadius - ring.bottomRadius) * ((y + halfH) / (2 * halfH));
+    const rTop = radAt(yTop) + 0.008, rBot = radAt(yBot) + 0.008;
+    const sub = 8;
+    for (let p = 0; p < ring.numPanels; p++) {
+      const key = ring.panelIcons[p];
+      const idx = ICONS.indexOf(key);
+      if (idx === -1) continue;
+      const uL = idx / ICONS.length, uR = (idx + 1) / ICONS.length;
+      const cA = (p + 0.5) * step;
+      const wA = step * 0.7;
+      const aL = cA - wA / 2;
+      for (let s = 0; s < sub; s++) {
+        const t0 = s / sub, t1 = (s + 1) / sub;
+        const a0 = aL + wA * t0, a1 = aL + wA * t1;
+        const xLT = rTop * Math.cos(a0), zLT = rTop * Math.sin(a0);
+        const xRT = rTop * Math.cos(a1), zRT = rTop * Math.sin(a1);
+        const xLB = rBot * Math.cos(a0), zLB = rBot * Math.sin(a0);
+        const xRB = rBot * Math.cos(a1), zRB = rBot * Math.sin(a1);
+        verts.push(xLT,yTop,zLT, xLB,yBot,zLB, xRB,yBot,zRB, xLT,yTop,zLT, xRB,yBot,zRB, xRT,yTop,zRT);
+        const u0 = uL + (uR - uL) * t0, u1 = uL + (uR - uL) * t1;
+        uvs.push(u0,0, u0,1, u1,1, u0,0, u1,1, u1,0);
+      }
+    }
+    const vBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+    return { vBuf, uvBuf, count: verts.length / 3 };
+  }
+
+  let ringLayers = [];
+  let targetFragments = [];
+  let currentFragment = 0;
+  let cameraEyeY = 0.4;
+  let cameraZoom = 9.6;
+  let activeRingIndex = 1;
+  let isFullComplete = false;
+  let victoryStart = 0;
+  let elapsedVictory = 0;
+  let surgeY = -2, surgeIntensity = 0, streakIntensity = 0, coreReveal = 0;
+  let isAnimating = false;
+  let lastFrame = performance.now();
+
+  const params = new URLSearchParams(window.location.search);
+  const secretMessage = params.get('msg') ? decodeURIComponent(params.get('msg')) : 'ACCESS GRANTED // CYBER DUNGEON v1.0';
+
+  function initRings() {
+    const specs = [
+      { top: 0.3, bot: 0.3, y:  1.35, th: 0.08, tint: [0.85, 1.0, 1.0, 1.0], cap: true },
+      { top: 0.3, bot: 0.9, y:  1.20, th: 0.32, tint: [0.0,  0.8, 1.0, 0.85], cap: false },
+      { top: 0.9, bot: 1.3, y:  0.80, th: 0.38, tint: [0.0,  0.8, 1.0, 0.85], cap: false },
+      { top: 1.3, bot: 1.5, y:  0.26, th: 0.42, tint: [0.85, 0.25, 1.0, 1.0], cap: false },
+      { top: 1.5, bot: 1.3, y: -0.26, th: 0.42, tint: [0.0,  0.8, 1.0, 0.85], cap: false },
+      { top: 1.3, bot: 0.9, y: -0.80, th: 0.38, tint: [0.0,  0.8, 1.0, 0.85], cap: false },
+      { top: 0.9, bot: 0.3, y: -1.20, th: 0.32, tint: [0.0,  0.8, 1.0, 0.85], cap: false },
+      { top: 0.3, bot: 0.3, y: -1.35, th: 0.08, tint: [0.85, 1.0, 1.0, 1.0], cap: true }
+    ];
+    ringLayers = specs.map(s => {
+      const r = {
+        topRadius: s.top, bottomRadius: s.bot, yPos: s.y, baseY: s.y, thickness: s.th,
+        rotationAngle: s.cap ? 0 : Math.floor(Math.random() * 6) * 60,
+        numPanels: 6, isCap: s.cap,
+        panelIcons: s.cap ? [] : shuffle(ICONS),
+        color: [0.086, 0.145, 0.184, 1.0],
+        baseColor: [0.086, 0.145, 0.184, 1.0],
+        iconTint: s.tint.slice(),
+        baseTint: s.tint.slice(),
+        iconGeo: null
+      };
+      if (!r.isCap) r.iconGeo = buildIconGeometry(r);
+      return r;
+    });
+
+    const active = ringLayers.filter(r => !r.isCap);
+    targetFragments = [
+      active.map(r => r.panelIcons[Math.floor(Math.random() * 6)]),
+      active.map(r => r.panelIcons[Math.floor(Math.random() * 6)])
+    ];
+    currentFragment = 0;
+    isFullComplete = false;
+    surgeIntensity = streakIntensity = coreReveal = elapsedVictory = 0;
+    document.getElementById('winModal').style.display = 'none';
+    renderTargetHud();
+  }
+
+  function renderTargetHud() {
+    document.getElementById('statusText').textContent = `FRAGMENT ${currentFragment + 1} / ${targetFragments.length}`;
+    const row = document.getElementById('targetRow');
+    row.innerHTML = '';
+    const target = targetFragments[currentFragment] || [];
+    target.forEach(name => {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      drawSymbol(c.getContext('2d'), name, 32, 32, 22, '#FACC15');
+      row.appendChild(c);
+    });
+  }
+
+  function getFrontIcon(ring) {
+    const step = 2 * Math.PI / ring.numPanels;
+    const rotRad = ring.rotationAngle * Math.PI / 180;
+    const targetAngle = Math.PI / 2;
+    let best = 0, minDiff = Infinity;
+    for (let p = 0; p < ring.numPanels; p++) {
+      let worldAngle = ((p + 0.5) * step - rotRad) % (2 * Math.PI);
+      if (worldAngle < 0) worldAngle += 2 * Math.PI;
+      let diff = Math.abs(worldAngle - targetAngle);
+      if (diff > Math.PI) diff = 2 * Math.PI - diff;
+      if (diff < minDiff) { minDiff = diff; best = p; }
+    }
+    return ring.panelIcons[best];
+  }
+
+  function checkComplete() {
+    if (isFullComplete || isAnimating) return;
+    const active = ringLayers.filter(r => !r.isCap);
+    const front = active.map(getFrontIcon);
+    const target = targetFragments[currentFragment];
+    if (front.every((v, i) => v === target[i])) {
+      currentFragment++;
+      if (currentFragment >= targetFragments.length) {
+        isFullComplete = true;
+        victoryStart = performance.now();
+      } else {
+        isAnimating = true;
+        setTimeout(() => {
+          active.forEach(r => r.rotationAngle = Math.floor(Math.random() * 6) * 60);
+          renderTargetHud();
+          isAnimating = false;
+        }, 450);
+      }
+    }
+  }
+
+  // ---- Auto-Solve helper ----
+  document.getElementById('solveBtn').onclick = () => {
+    if (isFullComplete || isAnimating) return;
+    isAnimating = true;
+    const active = ringLayers.filter(r => !r.isCap);
+    const target = targetFragments[currentFragment];
+    const startAngles = active.map(r => r.rotationAngle);
+    const endAngles = active.map((r, i) => {
+      const idx = r.panelIcons.indexOf(target[i]);
+      const ideal = (idx + 0.5) * 60 - 90;
+      let diff = (ideal - r.rotationAngle) % 360;
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      return r.rotationAngle + diff + 360;
+    });
+    const t0 = performance.now(), dur = 750;
+    function step(now) {
+      const p = Math.min(1, (now - t0) / dur);
+      const e = 1 - (1 - p) * (1 - p);
+      active.forEach((r, i) => r.rotationAngle = startAngles[i] + (endAngles[i] - startAngles[i]) * e);
+      if (p < 1) requestAnimationFrame(step);
+      else { isAnimating = false; checkComplete(); }
+    }
+    requestAnimationFrame(step);
+  };
+  document.getElementById('resetBtn').onclick = initRings;
+  document.getElementById('replayBtn').onclick = initRings;
+
+  // ---- Touch & Pointer Controls (matches RingScene.onTouchEvent) ----
+  let dragging = false, prevX = 0, prevY = 0;
+  function onDown(x, y) {
+    if (isFullComplete || isAnimating) return;
+    dragging = true; prevX = x; prevY = y;
+    const centeredY = (window.innerHeight / 2 - y) / (window.innerHeight / 2);
+    const normY = centeredY * (cameraZoom / 4.2) * 1.325;
+    let closest = 1, minD = Infinity;
+    ringLayers.forEach((r, i) => {
+      if (!r.isCap) {
+        const d = Math.abs(r.yPos - normY);
+        if (d < minD) { minD = d; closest = i; }
+      }
+    });
+    activeRingIndex = closest;
+  }
+  function onMove(x, y) {
+    if (!dragging || isFullComplete || isAnimating) return;
+    const dx = x - prevX, dy = y - prevY;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      ringLayers[activeRingIndex].rotationAngle += dx * 0.5;
+    } else {
+      cameraEyeY = Math.max(-1.5, Math.min(1.5, cameraEyeY - dy * 0.004));
+    }
+    prevX = x; prevY = y;
+  }
+  function onUp() {
+    if (!dragging) return;
+    dragging = false;
+    const r = ringLayers[activeRingIndex];
+    if (r && !r.isCap) {
+      r.rotationAngle = Math.round(r.rotationAngle / 60) * 60;
+      checkComplete();
+    }
+  }
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); onDown(e.clientX, e.clientY); });
+  canvas.addEventListener('pointermove', e => onMove(e.clientX, e.clientY));
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    cameraZoom = window.innerHeight >= window.innerWidth ? 10.2 : 6.2;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  initRings();
+
+  // ---- Render Loop ----
+  function render(now) {
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+
+    const victoryExt = 2.6, dissolveStart = 0.28 * victoryExt, dissolveDur = 0.87 * victoryExt;
+    let dissolveScale = 1.0;
+
+    if (isFullComplete) {
+      elapsedVictory = (now - victoryStart) / 1000;
+      const surgeDur = 0.32 * victoryExt;
+      if (elapsedVictory < surgeDur) {
+        const t = Math.min(1, elapsedVictory / surgeDur);
+        surgeY = -1.8 + 3.6 * t;
+        surgeIntensity = Math.sin(t * Math.PI);
+      } else surgeIntensity = 0;
+
+      const dT = Math.max(0, Math.min(1, (elapsedVictory - dissolveStart) / dissolveDur));
+      const eased = 1 - Math.pow(1 - dT, 3);
+      dissolveScale = 1 + eased * 0.65;
+
+      const sStart = 0.25 * victoryExt, sDur = 1.0 * victoryExt;
+      if (elapsedVictory >= sStart && elapsedVictory <= sStart + sDur) {
+        streakIntensity = Math.sin(((elapsedVictory - sStart) / sDur) * Math.PI);
+      } else streakIntensity = 0;
+
+      coreReveal = Math.max(0, Math.min(1, (elapsedVictory - 0.75 * victoryExt) / (0.55 * victoryExt)));
+
+      ringLayers.forEach((r, i) => {
+        const ignited = elapsedVictory >= surgeDur ? 1 : Math.max(0, Math.min(1, (surgeY - r.baseY + 0.35) / 0.35));
+        const fade = 1 - eased;
+        r.yPos = r.baseY * (1 + eased * 0.55);
+        r.rotationAngle += dt * (25 + eased * 90) * (i % 2 === 0 ? 1 : -1);
+        r.color[0] = r.baseColor[0] + (0.35 - r.baseColor[0]) * ignited;
+        r.color[1] = r.baseColor[1] + (1.00 - r.baseColor[1]) * ignited;
+        r.color[2] = r.baseColor[2] + (0.88 - r.baseColor[2]) * ignited;
+        r.color[3] = r.baseColor[3] * fade;
+        r.iconTint[3] = r.baseTint[3] * fade;
+      });
+
+      if (elapsedVictory >= 1.6 * victoryExt && document.getElementById('winModal').style.display !== 'flex') {
+        document.getElementById('decodedMsg').textContent = secretMessage;
+        document.getElementById('winModal').style.display = 'flex';
+      }
+    }
+
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    const proj = M4.perspective(45, aspect, 0.1, 100);
+    const view = M4.lookAt(0, cameraEyeY, cameraZoom, 0, 0, 0, 0, 1, 0);
+    const vp = M4.multiply(proj, view);
+
+    // 1. Core Sphere (Holo Core on victory)
+    const coreMvp = vp;
+    if (coreReveal > 0.01) {
+      gl.useProgram(progHolo);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progHolo, 'uMVPMatrix'), false, coreMvp);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progHolo, 'uMVMatrix'), false, view);
+      gl.uniform1f(gl.getUniformLocation(progHolo, 'uReveal'), coreReveal);
+      gl.uniform1f(gl.getUniformLocation(progHolo, 'uTime'), elapsedVictory);
+      const pLoc = gl.getAttribLocation(progHolo, 'aPosition');
+      gl.bindBuffer(gl.ARRAY_BUFFER, coreBuf);
+      gl.enableVertexAttribArray(pLoc);
+      gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, coreVertCount);
+
+      gl.useProgram(progBasic);
+      const bLoc = gl.getAttribLocation(progBasic, 'aPosition');
+      gl.bindBuffer(gl.ARRAY_BUFFER, orbitBuf);
+      gl.enableVertexAttribArray(bLoc);
+      gl.vertexAttribPointer(bLoc, 3, gl.FLOAT, false, 0, 0);
+      const tilts = [24, -32, 68], speeds = [140, -190, 110], radii = [1.12, 1.24, 1.36];
+      const cols = [[0.88,1,0.96], [0,1,0.85], [0.18,0.55,1]];
+      for (let g = 0; g < 3; g++) {
+        let om = M4.identity();
+        om = M4.rotateZ(om, tilts[g] * coreReveal);
+        om = M4.rotateY(om, elapsedVictory * speeds[g]);
+        const r = radii[g] * (0.75 + 0.25 * coreReveal);
+        om = M4.scale(om, r, r, r);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progBasic, 'uMVPMatrix'), false, M4.multiply(vp, om));
+        gl.uniform4f(gl.getUniformLocation(progBasic, 'uColor'), cols[g][0], cols[g][1], cols[g][2], coreReveal * (0.95 - g * 0.18));
+        gl.drawArrays(gl.LINES, 0, orbitVertCount);
+      }
+    } else {
+      gl.useProgram(progBasic);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progBasic, 'uMVPMatrix'), false, coreMvp);
+      gl.uniform4f(gl.getUniformLocation(progBasic, 'uColor'), 0.0, 0.1, 0.25, 0.9);
+      const bLoc = gl.getAttribLocation(progBasic, 'aPosition');
+      gl.bindBuffer(gl.ARRAY_BUFFER, coreBuf);
+      gl.enableVertexAttribArray(bLoc);
+      gl.vertexAttribPointer(bLoc, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, coreVertCount);
+    }
+
+    // 2. Ring Layers
+    gl.useProgram(progRing);
+    gl.bindBuffer(gl.ARRAY_BUFFER, unitRingBuf);
+    const rPos = gl.getAttribLocation(progRing, 'aPosition');
+    const rUv  = gl.getAttribLocation(progRing, 'aTexCoord');
+    gl.enableVertexAttribArray(rPos);
+    gl.enableVertexAttribArray(rUv);
+    gl.vertexAttribPointer(rPos, 3, gl.FLOAT, false, 20, 0);
+    gl.vertexAttribPointer(rUv,  2, gl.FLOAT, false, 20, 12);
+
+    ringLayers.forEach(r => {
+      let model = M4.translate(M4.identity(), 0, r.yPos, 0);
+      model = M4.rotateY(model, r.rotationAngle);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progRing, 'uMVPMatrix'), false, M4.multiply(vp, model));
+      gl.uniform1f(gl.getUniformLocation(progRing, 'uTopRadius'), r.isCap ? 0 : r.topRadius);
+      gl.uniform1f(gl.getUniformLocation(progRing, 'uBottomRadius'), r.bottomRadius);
+      gl.uniform1f(gl.getUniformLocation(progRing, 'uThickness'), r.isCap ? 0.01 : r.thickness);
+      gl.uniform4fv(gl.getUniformLocation(progRing, 'uBaseColor'), r.color);
+      gl.uniform4fv(gl.getUniformLocation(progRing, 'uBorderColor'), r.iconTint);
+      gl.uniform1f(gl.getUniformLocation(progRing, 'uNumPanels'), r.numPanels);
+      gl.uniform1i(gl.getUniformLocation(progRing, 'uIsCap'), r.isCap ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, unitRingVertCount);
+    });
+
+    // 3. Panel Icons
+    gl.useProgram(progTex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.uniform1i(gl.getUniformLocation(progTex, 'uTexture'), 0);
+    const tPos = gl.getAttribLocation(progTex, 'aPosition');
+    const tUv  = gl.getAttribLocation(progTex, 'aTexCoord');
+    gl.enableVertexAttribArray(tPos);
+    gl.enableVertexAttribArray(tUv);
+
+    ringLayers.forEach(r => {
+      if (!r.iconGeo) return;
+      let model = M4.translate(M4.identity(), 0, r.yPos, 0);
+      model = M4.rotateY(model, r.rotationAngle);
+      model = M4.scale(model, dissolveScale, 1, dissolveScale);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progTex, 'uMVPMatrix'), false, M4.multiply(vp, model));
+      gl.uniform4fv(gl.getUniformLocation(progTex, 'uColor'), r.iconTint);
+      gl.bindBuffer(gl.ARRAY_BUFFER, r.iconGeo.vBuf);
+      gl.vertexAttribPointer(tPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, r.iconGeo.uvBuf);
+      gl.vertexAttribPointer(tUv, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, r.iconGeo.count);
+    });
+
+    // 4. Dissolve Surge & Data Streaks FX
+    if (surgeIntensity > 0.01 || streakIntensity > 0.01) {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.depthMask(false);
+      gl.useProgram(progFx);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progFx, 'uMVPMatrix'), false, coreMvp);
+      gl.uniform1f(gl.getUniformLocation(progFx, 'uSurgeY'), surgeY);
+      gl.uniform1f(gl.getUniformLocation(progFx, 'uSurgeIntensity'), surgeIntensity);
+      gl.uniform1f(gl.getUniformLocation(progFx, 'uStreakIntensity'), streakIntensity);
+      gl.uniform1f(gl.getUniformLocation(progFx, 'uTime'), elapsedVictory);
+      const fxPos = gl.getAttribLocation(progFx, 'aPosition');
+      gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
+      gl.enableVertexAttribArray(fxPos);
+      gl.vertexAttribPointer(fxPos, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 18);
+      gl.depthMask(true);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
