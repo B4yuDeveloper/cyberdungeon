@@ -38,6 +38,7 @@
       border: 1px solid #00E5FF; border-radius: 8px;
       padding: 12px 14px; z-index: 10; text-align: center;
     }
+    <div id="messageProgress" style="font-size:12px; color:#FFFFFF; letter-spacing:1.5px; margin-bottom:8px; min-height:18px; word-break:break-word;"></div>
     .frag-label { font-size: 10px; color: #67E8F9; letter-spacing: 1px; margin-bottom: 8px; }
     .target-row {
       display: flex; justify-content: center; gap: 10px;
@@ -67,6 +68,7 @@
       margin: 12px 0 18px; padding: 12px;
       background: rgba(0,255,204,0.08); border: 1px dashed #00FFCC;
       color: #FFFFFF; font-size: 14px; word-break: break-word;
+      white-space: pre-wrap;
     }
   </style>
 </head>
@@ -530,8 +532,39 @@
   let isAnimating = false;
   let lastFrame = performance.now();
 
-  const params = new URLSearchParams(window.location.search);
-  const secretMessage = params.get('msg') ? decodeURIComponent(params.get('msg')) : 'ACCESS GRANTED // CYBER DUNGEON v1.0';
+  // const params = new URLSearchParams(window.location.search);
+  // const secretMessage = params.get('msg') ? decodeURIComponent(params.get('msg')) : 'ACCESS GRANTED // CYBER DUNGEON v1.0';
+function decodeDispatch() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('data');
+    if (!raw) return null;
+    let b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const binary = atob(b64);
+    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) {
+    console.error('Failed to decode dispatch:', e);
+    return null;
+  }
+}
+
+const dispatch = decodeDispatch();
+const secretMessage = dispatch
+  ? `${dispatch.words.join(' ')}\n\n— FROM: ${dispatch.sender}`
+  : 'ACCESS GRANTED // CYBER DUNGEON v1.0';
+function renderMessageProgress() {
+  const el = document.getElementById('messageProgress');
+  if (!el) return;
+  if (dispatch && dispatch.words && dispatch.words.length > 0) {
+    el.textContent = dispatch.words
+      .map((word, i) => (i < currentFragment ? word : '█'.repeat(word.length)))
+      .join(' ');
+  } else {
+    el.textContent = '█'.repeat(16);
+  }
+}
 
   function initRings() {
     const specs = [
@@ -560,11 +593,19 @@
       return r;
     });
 
+    // const active = ringLayers.filter(r => !r.isCap);
+    // targetFragments = [
+    //   active.map(r => r.panelIcons[Math.floor(Math.random() * 6)]),
+    //   active.map(r => r.panelIcons[Math.floor(Math.random() * 6)])
+    // ];
     const active = ringLayers.filter(r => !r.isCap);
-    targetFragments = [
+targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length > 0)
+  ? dispatch.fragments
+  : [
       active.map(r => r.panelIcons[Math.floor(Math.random() * 6)]),
       active.map(r => r.panelIcons[Math.floor(Math.random() * 6)])
     ];
+
     currentFragment = 0;
     isFullComplete = false;
     surgeIntensity = streakIntensity = coreReveal = elapsedVictory = 0;
@@ -574,6 +615,7 @@
 
   function renderTargetHud() {
     document.getElementById('statusText').textContent = `FRAGMENT ${currentFragment + 1} / ${targetFragments.length}`;
+    renderMessageProgress();
     const row = document.getElementById('targetRow');
     row.innerHTML = '';
     const target = targetFragments[currentFragment] || [];
@@ -607,6 +649,7 @@
     const target = targetFragments[currentFragment];
     if (front.every((v, i) => v === target[i])) {
       currentFragment++;
+      renderMessageProgress();
       if (currentFragment >= targetFragments.length) {
         isFullComplete = true;
         victoryStart = performance.now();
