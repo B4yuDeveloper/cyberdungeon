@@ -20,13 +20,31 @@
                  style="height: 64px;">
         </a>
     </div>
-
+    <a id="decryptBtn" href="decrypt.html"
+       style="margin-top: 12px; padding: 12px 24px; background: rgba(0, 229, 255, 0.12); color: #00E5FF; border: 1.5px solid #00E5FF; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 13px; letter-spacing: 1px;">
+        &gt; DECRYPT MESSAGE
+    </a>
     <p style="font-size: 11px; color: #546E7A; margin-top: 20px; max-width: 300px;">If the game doesn't open automatically, install or open CyberDungeon on your Android device.</p>
     
-    <script>
+    <!-- <script>
         setTimeout(function() {
             window.location.href = "cyberdungeon://decrypt" + window.location.search;
         }, 500);
+    </script> -->
+     <script>
+        // Preserve URL query params when clicking Decrypt Message
+        var decryptBtn = document.getElementById('decryptBtn');
+        if (window.location.search) {
+            decryptBtn.href = "decrypt.html" + window.location.search;
+        }
+
+        // Only auto-redirect Android devices so iOS/Desktop users don't get an error popup
+        var isAndroid = /Android/i.test(navigator.userAgent);
+        if (isAndroid) {
+            setTimeout(function() {
+                window.location.href = "cyberdungeon://decrypt" + window.location.search;
+            }, 500);
+        }
     </script>
 </body>
 </html>
