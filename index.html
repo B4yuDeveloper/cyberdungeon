@@ -23,42 +23,38 @@
  
     <p style="font-size: 11px; color: #546E7A; margin-top: 20px; max-width: 300px;">If the game doesn't open automatically, install or open CyberDungeon on your Android device.</p>
     
-    <!-- <a id="decryptBtn" href="decrypt.html" -->
      <a id="decryptBtn" href="#"
        style="margin-top: 12px; padding: 12px 24px; background: rgba(0, 229, 255, 0.12); color: #00E5FF; border: 1.5px solid #00E5FF; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 13px; letter-spacing: 1px;">
         &gt; DECRYPT MESSAGE
     </a>
-    <!-- <script>
-        setTimeout(function() {
-            window.location.href = "cyberdungeon://decrypt" + window.location.search;
-        }, 500);
-    </script> -->
+   
      <script>
         var isAndroid = /Android/i.test(navigator.userAgent);
         var decryptBtn = document.getElementById('decryptBtn');
         
         if (isAndroid) {
             decryptBtn.style.display = "none";
-            setTimeout(function() {
-                // window.location.href = "cyberdungeon://decrypt" + window.location.search;
-                var playStoreUrl = "https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon";
-        var appUrl = "cyberdungeon://decrypt" + window.location.search;
+        //     setTimeout(function() {
+        //         var playStoreUrl = "https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon";
+        //         var appUrl = "cyberdungeon://decrypt" + window.location.search;
+                
+        //         var fallbackTimer = setTimeout(function() {
+        //             window.location.href = playStoreUrl;
+        //         }, 1500);
 
-        // Fallback timer: if the app didn't open within 1.5s, go to Play Store
-        var fallbackTimer = setTimeout(function() {
-            window.location.href = playStoreUrl;
-        }, 1500);
-
-        // If the app DOES open, the browser moves to the background -> cancel fallback
-        document.addEventListener("visibilitychange", function() {
-            if (document.hidden) {
-                clearTimeout(fallbackTimer);
-            }
-        });
-
-        // Try to open the app
-        window.location.href = appUrl;
-            }, 500);
+        // document.addEventListener("visibilitychange", function() {
+        //     if (document.hidden) {
+        //         clearTimeout(fallbackTimer);
+        //     }
+        // });
+        // window.location.href = appUrl;
+        //     }, 500);
+             setTimeout(function() {
+        var fallback = encodeURIComponent("market://details?id=com.b4yu.cyberdungeon");
+        window.location.href =
+            "intent://decrypt" + window.location.search +
+            "#Intent;scheme=cyberdungeon;package=com.b4yu.cyberdungeon;S.browser_fallback_url=" + fallback + ";end;";
+    }, 500);
         }else{
             decryptBtn.href = "decrypt.html" + window.location.search;
         }
