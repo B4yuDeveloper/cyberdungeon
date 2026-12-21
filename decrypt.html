@@ -786,7 +786,7 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
     const view = M4.lookAt(0, cameraEyeY, cameraZoom, 0, 0, 0, 0, 1, 0);
     const vp = M4.multiply(proj, view);
 
-    // 1. Core Sphere (Holo Core on victory)
+
     const coreMvp = vp;
     if (coreReveal > 0.01) {
       gl.useProgram(progHolo);
@@ -828,7 +828,6 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
       gl.drawArrays(gl.TRIANGLES, 0, coreVertCount);
     }
 
-    // 2. Ring Layers
     gl.useProgram(progRing);
     gl.bindBuffer(gl.ARRAY_BUFFER, unitRingBuf);
     const rPos = gl.getAttribLocation(progRing, 'aPosition');
@@ -852,7 +851,7 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
       gl.drawArrays(gl.TRIANGLES, 0, unitRingVertCount);
     });
 
-    // 3. Panel Icons
+
     gl.useProgram(progTex);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
@@ -876,7 +875,7 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
       gl.drawArrays(gl.TRIANGLES, 0, r.iconGeo.count);
     });
 
-    // 4. Dissolve Surge & Data Streaks FX
+  
     if (surgeIntensity > 0.01 || streakIntensity > 0.01) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.depthMask(false);
