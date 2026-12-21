@@ -34,27 +34,23 @@
         
         if (isAndroid) {
             decryptBtn.style.display = "none";
-        //     setTimeout(function() {
-        //         var playStoreUrl = "https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon";
-        //         var appUrl = "cyberdungeon://decrypt" + window.location.search;
+            setTimeout(function() {
+                // var playStoreUrl = "https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon";
+                var playStoreUrl = "market://details?id=com.b4yu.cyberdungeon";
+                var appUrl = "cyberdungeon://decrypt" + window.location.search;
                 
-        //         var fallbackTimer = setTimeout(function() {
-        //             window.location.href = playStoreUrl;
-        //         }, 1500);
+                var fallbackTimer = setTimeout(function() {
+                    window.location.href = playStoreUrl;
+                }, 1500);
 
-        // document.addEventListener("visibilitychange", function() {
-        //     if (document.hidden) {
-        //         clearTimeout(fallbackTimer);
-        //     }
-        // });
-        // window.location.href = appUrl;
-        //     }, 500);
-             setTimeout(function() {
-        var fallback = encodeURIComponent("market://details?id=com.b4yu.cyberdungeon");
-        window.location.href =
-            "intent://decrypt" + window.location.search +
-            "#Intent;scheme=cyberdungeon;package=com.b4yu.cyberdungeon;S.browser_fallback_url=" + fallback + ";end;";
-    }, 500);
+        document.addEventListener("visibilitychange", function() {
+            if (document.hidden) {
+                clearTimeout(fallbackTimer);
+            }
+        });
+        window.location.href = appUrl;
+            }, 500);
+        
         }else{
             decryptBtn.href = "decrypt.html" + window.location.search;
         }
