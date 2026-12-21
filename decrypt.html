@@ -112,7 +112,6 @@
     return;
   }
 
-  // ---- Minimal Matrix Math (matches Android android.opengl.Matrix) ----
   const M4 = {
     identity() {
       const m = new Float32Array(16);
@@ -177,7 +176,7 @@
     }
   };
 
-  // ---- Shaders ported directly from RingRenderer.kt ----
+
   const VERTEX_SHADER = `
     uniform mat4 uMVPMatrix;
     attribute vec4 aPosition;
@@ -356,7 +355,6 @@
   const progHolo  = createProgram(HOLO_CORE_VERTEX_SHADER, HOLO_CORE_FRAGMENT_SHADER);
   const progFx    = createProgram(DISSOLVE_VERTEX_SHADER, DISSOLVE_FRAGMENT_SHADER);
 
-  // ---- Procedural Icon Atlas matching RingScene panelIcons ----
   const ICONS = ['triangle', 'diamond', 'pillar', 'square_outline', 'waves', 'complex_triangle'];
   function drawSymbol(ctx, name, cx, cy, r, color) {
     ctx.save();
@@ -417,7 +415,6 @@
   }
   const atlasTex = createIconAtlas();
 
-  // ---- Geometry Builders (Unit Cylinder, Core Sphere, Orbit Ring, Dissolve FX) ----
   const NUM_SEGMENTS = 60;
   const unitData = [];
   for (let i = 0; i < NUM_SEGMENTS; i++) {
@@ -434,7 +431,6 @@
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(unitData), gl.STATIC_DRAW);
   const unitRingVertCount = NUM_SEGMENTS * 6;
 
-  // Core Sphere (0.95 XZ, 0.80 Y)
   const coreVerts = [];
   const stacks = 48, slices = 48;
   for (let i = 0; i < stacks; i++) {
@@ -451,7 +447,6 @@
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(coreVerts), gl.STATIC_DRAW);
   const coreVertCount = coreVerts.length / 3;
 
-  // Orbit Rings
   const orbitVerts = [];
   for (let i = 0; i < 96; i++) {
     const a1 = 2 * Math.PI * i / 96, a2 = 2 * Math.PI * (i + 1) / 96;
@@ -462,7 +457,6 @@
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(orbitVerts), gl.STATIC_DRAW);
   const orbitVertCount = 96 * 2;
 
-  // Dissolve FX Planes
   const fxCoords = [
     -2.5, 2.5, 0, -2.5,-2.5, 0,  2.5,-2.5, 0,  -2.5, 2.5, 0,  2.5,-2.5, 0,  2.5, 2.5, 0,
     -2.5, 0, 2.5, -2.5, 0,-2.5,  2.5, 0,-2.5,  -2.5, 0, 2.5,  2.5, 0,-2.5,  2.5, 0, 2.5,
@@ -472,7 +466,6 @@
   gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(fxCoords), gl.STATIC_DRAW);
 
-  // ---- RingScene 8-layer configuration ----
   function shuffle(arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -533,8 +526,7 @@
   let isAnimating = false;
   let lastFrame = performance.now();
 
-  // const params = new URLSearchParams(window.location.search);
-  // const secretMessage = params.get('msg') ? decodeURIComponent(params.get('msg')) : 'ACCESS GRANTED // CYBER DUNGEON v1.0';
+
 function decodeDispatch() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -594,11 +586,6 @@ function renderMessageProgress() {
       return r;
     });
 
-    // const active = ringLayers.filter(r => !r.isCap);
-    // targetFragments = [
-    //   active.map(r => r.panelIcons[Math.floor(Math.random() * 6)]),
-    //   active.map(r => r.panelIcons[Math.floor(Math.random() * 6)])
-    // ];
     const active = ringLayers.filter(r => !r.isCap);
 targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length > 0)
   ? dispatch.fragments
@@ -665,7 +652,6 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
     }
   }
 
-  // ---- Auto-Solve helper ----
   document.getElementById('solveBtn').onclick = () => {
     if (isFullComplete || isAnimating) return;
     isAnimating = true;
@@ -693,7 +679,6 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
   document.getElementById('resetBtn').onclick = initRings;
   document.getElementById('replayBtn').onclick = initRings;
 
-  // ---- Touch & Pointer Controls (matches RingScene.onTouchEvent) ----
   let dragging = false, prevX = 0, prevY = 0;
   function onDown(x, y) {
     if (isFullComplete || isAnimating) return;
@@ -744,7 +729,7 @@ targetFragments = (dispatch && dispatch.fragments && dispatch.fragments.length >
   resize();
   initRings();
 
-  // ---- Render Loop ----
+
   function render(now) {
     const dt = Math.min(0.05, (now - lastFrame) / 1000);
     lastFrame = now;
