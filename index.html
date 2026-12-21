@@ -35,20 +35,8 @@
         if (isAndroid) {
             decryptBtn.style.display = "none";
             setTimeout(function() {
-                // var playStoreUrl = "https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon";
-                var playStoreUrl = "market://details?id=com.b4yu.cyberdungeon";
                 var appUrl = "cyberdungeon://decrypt" + window.location.search;
-                
-                var fallbackTimer = setTimeout(function() {
-                    window.location.href = playStoreUrl;
-                }, 1500);
-
-        document.addEventListener("visibilitychange", function() {
-            if (document.hidden) {
-                clearTimeout(fallbackTimer);
-            }
-        });
-        window.location.href = appUrl;
+                window.location.href = appUrl;
             }, 500);
         
         }else{
