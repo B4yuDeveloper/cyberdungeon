@@ -35,18 +35,29 @@
     </script> -->
      <script>
         var isAndroid = /Android/i.test(navigator.userAgent);
-    
         var decryptBtn = document.getElementById('decryptBtn');
-        // if (window.location.search) {
-        //     decryptBtn.href = "decrypt.html" + window.location.search;
-        // }
-
-        // Only auto-redirect Android devices so iOS/Desktop users don't get an error popup
-       
+        
         if (isAndroid) {
             decryptBtn.style.display = "none";
             setTimeout(function() {
-                window.location.href = "cyberdungeon://decrypt" + window.location.search;
+                // window.location.href = "cyberdungeon://decrypt" + window.location.search;
+                var playStoreUrl = "https://play.google.com/store/apps/details?id=com.b4yu.cyberdungeon";
+        var appUrl = "cyberdungeon://decrypt" + window.location.search;
+
+        // Fallback timer: if the app didn't open within 1.5s, go to Play Store
+        var fallbackTimer = setTimeout(function() {
+            window.location.href = playStoreUrl;
+        }, 1500);
+
+        // If the app DOES open, the browser moves to the background -> cancel fallback
+        document.addEventListener("visibilitychange", function() {
+            if (document.hidden) {
+                clearTimeout(fallbackTimer);
+            }
+        });
+
+        // Try to open the app
+        window.location.href = appUrl;
             }, 500);
         }else{
             decryptBtn.href = "decrypt.html" + window.location.search;
